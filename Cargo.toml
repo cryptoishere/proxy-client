@@ -17,10 +17,6 @@ include = [
     "LICENSE",
 ]
 
-[lib]
-name = "lib"
-path = "src/lib.rs"
-
 [dependencies]
 mio = { version = "1.2.4", default-features = false, features = ["os-poll", "net"] }
 
