@@ -49,48 +49,43 @@ If you need STH to unlock the client program, the community Telegram channel pro
 ## Example
 
 ```rust
-fn main() -> io::Result<()> {
-    trace::init(Some("ctapp.log"));
+fn main() -> std::io::Result<()> {
+    proxy_client::trace::init(Some("ctapp.log"));
 
     // let (send, recv) = tokio::sync::oneshot::channel();
 
-    let relay_url: RelayUrl = std::env::var("RELAY_URL_PUBLIC")
+    let relay_url = std::env::var("RELAY_URL_PUBLIC")
         .unwrap_or("https://smartholdem-block.duckdns.org:3341".to_string())
         .parse()
-        .map_err(|e| io::Error::other(format!("RELAY_URL_PUBLIC: {e}")))?;
+        .map_err(|e| std::io::Error::other(format!("RELAY_URL_PUBLIC: {e}")))?;
 
     let remote_id_str = std::env::var("TARGET_ENDPOINT_X1_SOCKS5_13")
-        .map_err(|_| io::Error::other("TARGET_ENDPOINT_X1_SOCKS5_13 not set"))?;
-
-    let remote_id: EndpointId = remote_id_str
+        .map_err(|_| std::io::Error::other("TARGET_ENDPOINT_X1_SOCKS5_13 not set"))?;
+    let remote_id = remote_id_str
         .parse()
-        .map_err(|e| io::Error::other(format!("remote endpoint id: {e}")))?;
+        .map_err(|e| std::io::Error::other(format!("remote endpoint id: {e}")))?;
 
-    #[cfg(feature = "iroh-prod")]
-    let address_lookup_url: &str = iroh::address_lookup::N0_DNS_PKARR_RELAY_PROD;
-
-    #[cfg(not(feature = "iroh-prod"))]
-    let address_lookup_url: &str = iroh::address_lookup::N0_DNS_PKARR_RELAY_STAGING;
+    let address_lookup_url: &str = iroh_address_lookup_url();
 
     let encoded_secret = std::env::var("TUNNEL_ENCRYPTION_SECRET")
-        .map_err(|_| io::Error::other("TUNNEL_ENCRYPTION_SECRET not set"))?;
-    let tunnel_auth = ProxySecret::from_base64(&encoded_secret).unwrap();
+        .map_err(|_| std::io::Error::other("TUNNEL_ENCRYPTION_SECRET not set"))?;
+    let tunnel_auth = proxy_client::ProxySecret::from_base64(&encoded_secret).unwrap();
 
     let encoded_secret = std::env::var("TUNNEL_KDF_ENCRYPTION_SECRET")
-        .map_err(|_| io::Error::other("TUNNEL_KDF_ENCRYPTION_SECRET not set"))?;
-    let tunnel_kdf = ProxySecret::from_base64(&encoded_secret).unwrap();
+        .map_err(|_| std::io::Error::other("TUNNEL_KDF_ENCRYPTION_SECRET not set"))?;
+    let tunnel_kdf = proxy_client::ProxySecret::from_base64(&encoded_secret).unwrap();
 
     let ident_address = std::env::var("REGISTRATION_IDENT_ADDRESS")
-        .map_err(|_| io::Error::other("REGISTRATION_IDENT_ADDRESS not set"))?;
+        .map_err(|_| std::io::Error::other("REGISTRATION_IDENT_ADDRESS not set"))?;
 
-    let bind_host = std::env::var("CLIENT_SOCKET_ADDRESS_BIND").ok();
-    let bind_port = std::env::var("CLIENT_SOCKET_PORT_BIND").ok();
+    let bind_host = std::env::var("CLIENT_SOCKET_ADDRESS_BIND")
+        .ok();
+    let bind_port = std::env::var("CLIENT_SOCKET_PORT_BIND")
+        .ok();
     let bhp = bind_host.zip(bind_port);
 
     let Some(bhp) = bhp else {
-        return Err(io::Error::other(
-            "CLIENT_SOCKET_ADDRESS_BIND|CLIENT_SOCKET_PORT_BIND not set"
-        ));
+        return Err(std::io::Error::other("CLIENT_SOCKET_ADDRESS_BIND|CLIENT_SOCKET_PORT_BIND not set"));
     };
 
     let advertise_addr_host = std::env::var("IROH_ADVERTISE_HOST").ok();
@@ -100,7 +95,7 @@ fn main() -> io::Result<()> {
     let hub_attest_url = std::env::var("HUB_ATTEST_URL")
         .unwrap_or("https://crypto-ig.com/api/v1/reports/bandwidth/attest".to_string());
 
-    let config = BrowserClientConfig {
+    let config = proxy_client::BrowserClientConfig {
         listen_addr: "127.0.0.1:1080".parse().unwrap(),
         internal_attest_listen_addr: "127.0.0.1:1081".parse().unwrap(),
         remote_id,
@@ -108,8 +103,8 @@ fn main() -> io::Result<()> {
         tunnel_auth,
         tunnel_kdf,
         bandwith_reporter: None,
-        iroh: IrohClientConfig {
-            key_path: PathBuf::from("endpoint_client_tunnel_key"),
+        iroh: proxy_client::IrohClientConfig {
+            key_path: std::path::PathBuf::from("endpoint_client_tunnel_key"),
             relay_url,
             pkarr_url: Some(address_lookup_url.to_string()),
             socket_address_to_bind: format!("{}:{}", bhp.0, bhp.1),
@@ -121,11 +116,11 @@ fn main() -> io::Result<()> {
         hub_attest_url: Some(hub_attest_url),
     };
 
-    let client = BrowserClient::spawn(config)?;
+    let client = proxy_client::BrowserClient::spawn(config)?;
     tracing::debug!("local SOCKS5 relay: {}", client.local_addr());
 
     // In production install SIGINT/SIGTERM; example only.
-    std::thread::sleep(Duration::from_secs(3600));
+    std::thread::sleep(std::time::Duration::from_secs(3600));
     client.shutdown();
     client.join()?;
 
