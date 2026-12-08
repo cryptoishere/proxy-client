@@ -1,0 +1,64 @@
+[package]
+name = "proxy-client"
+version = "0.7.6"
+edition.workspace = true
+description = "An SOCKS5 proxy client powered by Iroh, with encrypted QUIC transport, direct peer-to-peer connectivity, and relay fallback."
+rust-version.workspace = true
+keywords.workspace = true
+categories.workspace = true
+license.workspace = true
+readme = "CLIENT.md"
+repository = "https://github.com/cryptoishere/proxy-client"
+
+include = [
+    "Cargo.toml",
+    "CLIENT.md",
+    "src/**",
+    "LICENSE",
+]
+
+[lib]
+name = "lib"
+path = "src/lib.rs"
+
+[dependencies]
+mio = { version = "1.2.4", default-features = false, features = ["os-poll", "net"] }
+
+tracing = { version = "0.1", default-features = false }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "env-filter"] }
+tracing-appender = "0.2"
+
+tokio = { version = "1.54.0", default-features = false, features = [
+    "rt-multi-thread",
+    "sync"
+] }
+tokio-util = "0.7.20"
+
+proxy-core = "0.7.6"
+proxy-attest = "0.7.6"
+
+rand = { version = "0.10.3", default-features = false, features = [] }
+
+iroh = { version = "1.3.0", default-features = false, features = ["tls-ring"] }
+anyhow = { version = "1.0.104", default-features = false }
+
+# HTTP/3 proxy stack
+bytes = "1"
+
+[dependencies.crossterm]
+version = "0.29.0"
+default-features = false
+features = []
+optional = true
+
+[dependencies.ratatui]
+version = "0.30.2"
+default-features = false
+features = ["crossterm"]
+optional = true
+
+[features]
+default = [
+
+]
+iroh-prod = []
