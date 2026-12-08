@@ -1,16 +1,11 @@
 use tracing_appender::rolling;
-use tracing_subscriber::{
-    layer::SubscriberExt,
-    util::SubscriberInitExt,
-};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 pub fn init(filename: Option<&str>) {
-    std::fs::create_dir_all("logs")
-        .expect("failed to create logs directory");
+    std::fs::create_dir_all("logs").expect("failed to create logs directory");
 
     let file_appender = rolling::never("logs", filename.unwrap_or("app.log"));
-    let (non_blocking, guard) =
-        tracing_appender::non_blocking(file_appender);
+    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
     tracing_subscriber::registry()
         .with(
@@ -19,8 +14,7 @@ pub fn init(filename: Option<&str>) {
                 .with_ansi(false),
         )
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "off".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "off".into()),
         )
         .init();
 

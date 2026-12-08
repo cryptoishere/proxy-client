@@ -28,28 +28,28 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr};
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use mio::net::{TcpListener, TcpStream};
-use mio::{Events, Interest, Poll, Registry, Token, Waker};
-use mio::event::Source;
 use iroh::address_lookup::PkarrResolver;
 use iroh::endpoint::{BindOpts, VarInt, presets};
 use iroh::endpoint::{ConnectOptions, Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointId, RelayMode, RelayUrl, SecretKey};
+use mio::event::Source;
+use mio::net::{TcpListener, TcpStream};
+use mio::{Events, Interest, Poll, Registry, Token, Waker};
 use tokio::sync::oneshot::Sender;
 
 use proxy_attest::ConnectionId;
-use proxy_attest::crypto::attest::{self, SessionId};
 use proxy_attest::crypto::attest::hex;
+use proxy_attest::crypto::attest::{self, SessionId};
 pub use proxy_core::auth::identity::ProxySecret;
 use proxy_core::auth::nonce::gen_nonce;
 use proxy_core::crypto::tunnel::{
-    self, Decryptor, Encryptor, TunnelKeys, HELLO_FIXED_LEN, WELCOME_LEN,
+    self, Decryptor, Encryptor, HELLO_FIXED_LEN, TunnelKeys, WELCOME_LEN,
 };
 use proxy_core::support::blockchain::address::SthAddress;
 use proxy_core::support::time::unix_timestamp;
@@ -169,7 +169,15 @@ impl BrowserClient {
 
         let handle = thread::Builder::new()
             .name("browser-client".into())
-            .spawn(move || run(config, listener, attest_listener, shutdown_for_thread, Some((rup_counter, rdown_counter))))?;
+            .spawn(move || {
+                run(
+                    config,
+                    listener,
+                    attest_listener,
+                    shutdown_for_thread,
+                    Some((rup_counter, rdown_counter)),
+                )
+            })?;
 
         Ok(Self {
             shutdown,
@@ -192,7 +200,13 @@ impl BrowserClient {
         let rup_counter = Arc::clone(&up_counter);
         let rdown_counter = Arc::clone(&down_counter);
 
-        run(config, listener, attest_listener, shutdown, Some((rup_counter, rdown_counter)))
+        run(
+            config,
+            listener,
+            attest_listener,
+            shutdown,
+            Some((rup_counter, rdown_counter)),
+        )
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -322,13 +336,23 @@ impl Write for RemoteSocket {
 }
 
 impl Source for RemoteSocket {
-    fn register(&mut self, registry: &Registry, token: Token, interests: Interest) -> io::Result<()> {
+    fn register(
+        &mut self,
+        registry: &Registry,
+        token: Token,
+        interests: Interest,
+    ) -> io::Result<()> {
         match self {
             Self::Tcp(s) => s.register(registry, token, interests),
             Self::Iroh(s) => s.register(registry, token, interests),
         }
     }
-    fn reregister(&mut self, registry: &Registry, token: Token, interests: Interest) -> io::Result<()> {
+    fn reregister(
+        &mut self,
+        registry: &Registry,
+        token: Token,
+        interests: Interest,
+    ) -> io::Result<()> {
         match self {
             Self::Tcp(s) => s.reregister(registry, token, interests),
             Self::Iroh(s) => s.reregister(registry, token, interests),
@@ -375,7 +399,10 @@ enum V2Phase {
     Detect,
     /// Saw 0x05 → treat as V1 SOCKS5 (existing transparent relay).
     Legacy,
-    HttpConnect { host: String, port: u16 },
+    HttpConnect {
+        host: String,
+        port: u16,
+    },
     /// Saw `S5T2` with CMD=CONNECT → transparent TCP relay.
     Connect,
     /// Saw `S5T2` with CMD=CONNECT_UDP; `assoc_id` is echoed in datagrams.
@@ -472,7 +499,7 @@ struct ClientConnection {
     session_id: [u8; 16],
     attest_nonce: u64,
     bytes_at_last_attest: (u64, u64), // (upload, download) as of last attestation
-    attest_scheduled: bool, // true once the final attestation has been dispatched
+    attest_scheduled: bool,           // true once the final attestation has been dispatched
     origin: ConnectionOrigin,
 }
 
@@ -554,7 +581,12 @@ impl ClientConnection {
     ///
     /// Layout (see `lib::crypto::tunnel`):
     ///   MAGIC_HELLO || sig_type || addr_len || address || timestamp || nonce || tag
-    fn build_hello(&mut self, sig_type: u8, address: &str, secret: &[u8; 32]) -> Result<(), &'static str> {
+    fn build_hello(
+        &mut self,
+        sig_type: u8,
+        address: &str,
+        secret: &[u8; 32],
+    ) -> Result<(), &'static str> {
         let addr_bytes = address.as_bytes();
         if addr_bytes.is_empty() || addr_bytes.len() > u8::MAX as usize {
             return Err("address must be 1..=255 bytes");
@@ -569,18 +601,27 @@ impl ClientConnection {
         }
 
         let timestamp = unix_timestamp();
-        self.client_tag = tunnel::hello_tag(secret, sig_type, &self.session_id, address, timestamp, &self.client_nonce)?;
+        self.client_tag = tunnel::hello_tag(
+            secret,
+            sig_type,
+            &self.session_id,
+            address,
+            timestamp,
+            &self.client_nonce,
+        )?;
 
         self.remote_wire_out.clear();
         self.remote_wire_out_pos = 0;
-        self.remote_wire_out.reserve(HELLO_FIXED_LEN + addr_bytes.len());
+        self.remote_wire_out
+            .reserve(HELLO_FIXED_LEN + addr_bytes.len());
 
         self.remote_wire_out.extend_from_slice(tunnel::MAGIC_HELLO);
         self.remote_wire_out.push(sig_type);
         self.remote_wire_out.extend_from_slice(&self.session_id);
         self.remote_wire_out.push(addr_bytes.len() as u8);
         self.remote_wire_out.extend_from_slice(addr_bytes);
-        self.remote_wire_out.extend_from_slice(&timestamp.to_be_bytes());
+        self.remote_wire_out
+            .extend_from_slice(&timestamp.to_be_bytes());
         self.remote_wire_out.extend_from_slice(&self.client_nonce);
         self.remote_wire_out.extend_from_slice(&self.client_tag);
 
@@ -591,13 +632,20 @@ impl ClientConnection {
     ///
     /// Returns `Ok(true)` once the tunnel is live. Returns `Ok(false)`
     /// if more bytes are needed.
-    fn process_welcome(&mut self, tunnel_auth: &[u8; 32], tunnel_kdf: &[u8; 32]) -> io::Result<bool> {
+    fn process_welcome(
+        &mut self,
+        tunnel_auth: &[u8; 32],
+        tunnel_kdf: &[u8; 32],
+    ) -> io::Result<bool> {
         if self.remote_wire_in.len() < WELCOME_LEN {
             return Ok(false);
         }
 
         if &self.remote_wire_in[..16] != tunnel::MAGIC_WELCOME {
-            return Err(io::Error::new(ErrorKind::InvalidData, "tunnel welcome: bad magic"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "tunnel welcome: bad magic",
+            ));
         }
 
         let expected = tunnel::welcome_tag(tunnel_auth, &self.client_tag);
@@ -605,7 +653,10 @@ impl ClientConnection {
         let expected_slice: &[u8] = &expected;
 
         if received != expected_slice {
-            return Err(io::Error::new(ErrorKind::InvalidData, "tunnel welcome: tag mismatch"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "tunnel welcome: tag mismatch",
+            ));
         }
 
         // Consume the Welcome. Any bytes left over would be the first
@@ -630,11 +681,7 @@ impl ClientConnection {
     /// * `0x05` → Legacy V1 (existing transparent path)
     /// * `S5T2 CMD=0x01` → V2 CONNECT (also transparent)
     /// * `S5T2 CMD=0x03` → V2 CONNECT-UDP (bind UDP, arm stat rewrite)
-    fn detect_v2_phase(
-        &mut self,
-        registry: &Registry,
-        next_token: &mut usize,
-    ) -> io::Result<()> {
+    fn detect_v2_phase(&mut self, registry: &Registry, next_token: &mut usize) -> io::Result<()> {
         if !matches!(self.v2_phase, V2Phase::Detect) {
             return Ok(());
         }
@@ -677,12 +724,20 @@ impl ClientConnection {
 
     fn translate_http_connect(&mut self) -> io::Result<()> {
         // Require the full header block before acting.
-        let Some(end) = self.browser_in
-            .windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4)
-        else { return Ok(()); };
+        let Some(end) = self
+            .browser_in
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|p| p + 4)
+        else {
+            return Ok(());
+        };
 
-        let first_line_end = self.browser_in
-            .windows(2).position(|w| w == b"\r\n").unwrap_or(end);
+        let first_line_end = self
+            .browser_in
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .unwrap_or(end);
 
         // Parse into owned values so the borrow on browser_in ends.
         let (host, port): (String, u16) = {
@@ -690,17 +745,21 @@ impl ClientConnection {
                 .map_err(|_| io::Error::new(ErrorKind::InvalidData, "bad CONNECT line"))?;
 
             let mut it = first_line.split_whitespace();
-            let (Some(method), Some(authority), _http) =
-                (it.next(), it.next(), it.next())
-            else { return Err(io::Error::new(ErrorKind::InvalidData, "malformed CONNECT")); };
+            let (Some(method), Some(authority), _http) = (it.next(), it.next(), it.next()) else {
+                return Err(io::Error::new(ErrorKind::InvalidData, "malformed CONNECT"));
+            };
 
             if !method.eq_ignore_ascii_case("CONNECT") {
                 return Err(io::Error::new(ErrorKind::InvalidData, "expected CONNECT"));
             }
             let Some((host, port_str)) = authority.rsplit_once(':') else {
-                return Err(io::Error::new(ErrorKind::InvalidData, "no port in CONNECT authority"));
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "no port in CONNECT authority",
+                ));
             };
-            let port: u16 = port_str.parse()
+            let port: u16 = port_str
+                .parse()
                 .map_err(|_| io::Error::new(ErrorKind::InvalidData, "bad port"))?;
             if host.len() > 255 {
                 return Err(io::Error::new(ErrorKind::InvalidData, "host too long"));
@@ -732,12 +791,19 @@ impl ClientConnection {
         // Prepend; the whole thing goes out as one encrypted frame.
         self.browser_in.splice(0..0, s5);
 
-        self.v2_phase = V2Phase::HttpConnect { host: host.clone(), port };
+        self.v2_phase = V2Phase::HttpConnect {
+            host: host.clone(),
+            port,
+        };
         self.http_connect_pending = true;
         self.http_connect_stage = HttpConnectStage::GreetingReply;
 
-        tracing::debug!("[{}] HTTP CONNECT {}:{} → SOCKS5 (greeting+connect)",
-                        self.id.0, host, port);
+        tracing::debug!(
+            "[{}] HTTP CONNECT {}:{} → SOCKS5 (greeting+connect)",
+            self.id.0,
+            host,
+            port
+        );
         Ok(())
     }
 
@@ -754,7 +820,10 @@ impl ClientConnection {
 
         loop {
             if self.browser_in.len() >= MAX_BUFFER_SIZE {
-                return Err(io::Error::new(ErrorKind::InvalidData, "browser buffer exceeded limit"));
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "browser buffer exceeded limit",
+                ));
             }
 
             let remaining = MAX_BUFFER_SIZE - self.browser_in.len();
@@ -778,7 +847,9 @@ impl ClientConnection {
                 Err(e)
                     if matches!(
                         e.kind(),
-                        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+                        ErrorKind::ConnectionReset
+                            | ErrorKind::ConnectionAborted
+                            | ErrorKind::BrokenPipe
                     ) =>
                 {
                     self.browser_read_closed = true;
@@ -804,7 +875,10 @@ impl ClientConnection {
 
         loop {
             if self.remote_wire_in.len() >= MAX_BUFFER_SIZE * 2 {
-                return Err(io::Error::new(ErrorKind::InvalidData, "remote wire buffer exceeded limit"));
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    "remote wire buffer exceeded limit",
+                ));
             }
 
             match self.remote.read(&mut buf) {
@@ -825,7 +899,9 @@ impl ClientConnection {
                 Err(e)
                     if matches!(
                         e.kind(),
-                        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+                        ErrorKind::ConnectionReset
+                            | ErrorKind::ConnectionAborted
+                            | ErrorKind::BrokenPipe
                     ) =>
                 {
                     self.remote_read_closed = true;
@@ -839,14 +915,19 @@ impl ClientConnection {
     fn flush_remote(&mut self) -> io::Result<()> {
         tracing::trace!(
             "[{}] flush_remote pos={} would_block_count={}",
-            self.id.0, self.remote_wire_out_pos, self.remote_wire_out.len(),
+            self.id.0,
+            self.remote_wire_out_pos,
+            self.remote_wire_out.len(),
         );
         while self.remote_wire_out_pos < self.remote_wire_out.len() {
             let pos = self.remote_wire_out_pos;
 
             match self.remote.write(&self.remote_wire_out[pos..]) {
                 Ok(0) => {
-                    return Err(io::Error::new(ErrorKind::WriteZero, "remote write returned zero"));
+                    return Err(io::Error::new(
+                        ErrorKind::WriteZero,
+                        "remote write returned zero",
+                    ));
                 }
                 Ok(n) => {
                     self.remote_wire_out_pos += n;
@@ -856,7 +937,9 @@ impl ClientConnection {
                 Err(e)
                     if matches!(
                         e.kind(),
-                        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                        ErrorKind::BrokenPipe
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::ConnectionAborted
                     ) =>
                 {
                     self.remote_write_shutdown = true;
@@ -878,7 +961,10 @@ impl ClientConnection {
 
             match self.browser.write(&self.browser_out[pos..]) {
                 Ok(0) => {
-                    return Err(io::Error::new(ErrorKind::WriteZero, "browser write returned zero"));
+                    return Err(io::Error::new(
+                        ErrorKind::WriteZero,
+                        "browser write returned zero",
+                    ));
                 }
                 Ok(n) => {
                     self.browser_out_pos += n;
@@ -888,7 +974,9 @@ impl ClientConnection {
                 Err(e)
                     if matches!(
                         e.kind(),
-                        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                        ErrorKind::BrokenPipe
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::ConnectionAborted
                     ) =>
                 {
                     self.browser_write_shutdown = true;
@@ -920,8 +1008,11 @@ impl ClientConnection {
             None => return Ok(()),
         };
 
-        enc.seal(&std::mem::take(&mut self.browser_in), &mut self.remote_wire_out)
-            .map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
+        enc.seal(
+            &std::mem::take(&mut self.browser_in),
+            &mut self.remote_wire_out,
+        )
+        .map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?;
 
         Ok(())
     }
@@ -955,7 +1046,9 @@ impl ClientConnection {
                         loop {
                             match self.http_connect_stage {
                                 HttpConnectStage::GreetingReply => {
-                                    if self.v2_stat_buffer.len() < 2 { break; }
+                                    if self.v2_stat_buffer.len() < 2 {
+                                        break;
+                                    }
                                     let reply: Vec<u8> = self.v2_stat_buffer.drain(..2).collect();
                                     if reply[0] != 0x05 || reply[1] == 0xFF {
                                         self.browser_out.extend_from_slice(
@@ -966,7 +1059,9 @@ impl ClientConnection {
                                     self.http_connect_stage = HttpConnectStage::ConnectReply;
                                 }
                                 HttpConnectStage::ConnectReply => {
-                                    if self.v2_stat_buffer.len() < 10 { break; }
+                                    if self.v2_stat_buffer.len() < 10 {
+                                        break;
+                                    }
                                     let reply: Vec<u8> = self.v2_stat_buffer.drain(..10).collect();
                                     let http: &[u8] = if reply[1] == 0x00 {
                                         b"HTTP/1.1 200 Connection Established\r\n\r\n"
@@ -975,9 +1070,12 @@ impl ClientConnection {
                                     };
                                     self.browser_out.extend_from_slice(http);
                                     self.http_connect_pending = false;
-                                    tracing::debug!("[{}] SOCKS5 REP={:#04x} → HTTP {}",
-                                                    self.id.0, reply[1],
-                                                    if reply[1] == 0 { "200" } else { "502" });
+                                    tracing::debug!(
+                                        "[{}] SOCKS5 REP={:#04x} → HTTP {}",
+                                        self.id.0,
+                                        reply[1],
+                                        if reply[1] == 0 { "200" } else { "502" }
+                                    );
                                     break;
                                 }
                             }
@@ -1001,7 +1099,6 @@ impl ClientConnection {
                     // for IPv4, 19 for IPv6) and forward the extended
                     // version.
                     if false {
-
                     } else {
                         self.browser_out.extend_from_slice(&plaintext);
                     }
@@ -1237,10 +1334,9 @@ fn close_connection(
 async fn load_secret(path: &std::path::Path) -> anyhow::Result<SecretKey> {
     match tokio::fs::read(path).await {
         Ok(bytes) => {
-            let arr: &[u8; 32] = bytes
-                .as_slice()
-                .try_into()
-                .map_err(|_| anyhow::anyhow!("endpoint key: expected 32 bytes, got {}", bytes.len()))?;
+            let arr: &[u8; 32] = bytes.as_slice().try_into().map_err(|_| {
+                anyhow::anyhow!("endpoint key: expected 32 bytes, got {}", bytes.len())
+            })?;
             Ok(SecretKey::from_bytes(arr))
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -1263,7 +1359,7 @@ async fn build_client_endpoint(config: &IrohClientConfig) -> anyhow::Result<Endp
         .keep_alive_interval(Duration::from_secs(2))
         // Idle timeout 30s
         .max_idle_timeout(Some(
-            iroh::endpoint::IdleTimeout::try_from(Duration::from_secs(30)).unwrap()
+            iroh::endpoint::IdleTimeout::try_from(Duration::from_secs(30)).unwrap(),
         ))
         // THE important line for WebTransport handshakes: big enough that
         // a burst of fragmented QUIC Initial / Handshake / 1-RTT packets
@@ -1277,11 +1373,11 @@ async fn build_client_endpoint(config: &IrohClientConfig) -> anyhow::Result<Endp
         .secret_key(secret)
         .clear_ip_transports()
         .clear_address_lookup()
-        .relay_mode(RelayMode::Custom(iroh::RelayMap::from_iter([
-            config.relay_url.clone(),
-        ])))
+        .relay_mode(RelayMode::Custom(iroh::RelayMap::from_iter([config
+            .relay_url
+            .clone()])))
         .transport_config(transport_config);
-        // .portmapper_config(PortmapperConfig::Disabled);
+    // .portmapper_config(PortmapperConfig::Disabled);
 
     if let Some(pkarr) = &config.pkarr_url {
         builder = builder.address_lookup(PkarrResolver::builder(pkarr.parse()?));
@@ -1464,7 +1560,10 @@ pub fn run(
 
     let client_address: [u8; 20] = {
         let Ok(server_address_parsed) = SthAddress::from_str(&config.address) else {
-            return Err(std::io::Error::other(format!("account address does not parse {}", config.address)));
+            return Err(std::io::Error::other(format!(
+                "account address does not parse {}",
+                config.address
+            )));
         };
         *server_address_parsed.hash()
     };
@@ -1576,7 +1675,8 @@ pub fn run(
 
                     tracing::debug!(
                         "[{}] hello built, wire_out={} bytes",
-                        conn.id.0, conn.remote_wire_out.len()
+                        conn.id.0,
+                        conn.remote_wire_out.len()
                     );
 
                     if let Err(e) = conn.flush_remote() {
@@ -1652,7 +1752,6 @@ pub fn run(
 
                 // UDP socket event for a V2 CONNECT-UDP association.
                 if false {
-
                 } else {
                     let result = match conn.socket_kind(token) {
                         Some(SocketKind::Browser) => {
@@ -1663,7 +1762,7 @@ pub fn run(
                                 &mut next_token,
                             );
                             r
-                        },
+                        }
                         Some(SocketKind::Remote) => {
                             let r = conn.process_remote_event(
                                 &tunnel_auth,
@@ -1719,9 +1818,14 @@ pub fn run(
             if close {
                 if let Some(mut conn) = connections.remove(&id) {
                     maybe_final_attestation(
-                        id, &mut conn, hub_attest_url,
-                        client_secret, attest_socks_addr, client_address,
-                        &rt, in_flight.clone(),
+                        id,
+                        &mut conn,
+                        hub_attest_url,
+                        client_secret,
+                        attest_socks_addr,
+                        client_address,
+                        &rt,
+                        in_flight.clone(),
                     );
                     tracing::debug!(
                         "[{}] closed: upload={} download={}",
@@ -1752,14 +1856,18 @@ pub fn run(
     }
 
     // Clean shutdown.
-    let shutdown_connections: Vec<(ConnectionId, ClientConnection)> =
-        connections.drain().collect();
+    let shutdown_connections: Vec<(ConnectionId, ClientConnection)> = connections.drain().collect();
 
     for (id, mut conn) in shutdown_connections {
         maybe_final_attestation(
-            id, &mut conn, hub_attest_url,
-            client_secret, attest_socks_addr, client_address,
-            &rt, in_flight.clone(),
+            id,
+            &mut conn,
+            hub_attest_url,
+            client_secret,
+            attest_socks_addr,
+            client_address,
+            &rt,
+            in_flight.clone(),
         );
         close_connection(&poll, &mut token_map, &mut conn, None);
     }
@@ -1816,7 +1924,7 @@ fn spawn_attestation(
         session_id: conn.session_id,
         client_address,
         bytes_ingress: conn.download_bytes, // client received
-        bytes_egress: conn.upload_bytes, // client sent
+        bytes_egress: conn.upload_bytes,    // client sent
         at: unix_timestamp(),
         nonce: conn.attest_nonce,
         carried_via: Some(carrier_session_id),
@@ -1838,7 +1946,14 @@ fn spawn_attestation(
         let mut backoff = Duration::from_millis(250);
 
         loop {
-            match attest::send_blocking(id, socks_addr, &url, &att, &client_secret, carrier_session_id) {
+            match attest::send_blocking(
+                id,
+                socks_addr,
+                &url,
+                &att,
+                &client_secret,
+                carrier_session_id,
+            ) {
                 Ok(()) => {
                     tracing::debug!(
                         session = hex(&att.session_id),
@@ -1894,7 +2009,10 @@ fn maybe_final_attestation(
 
     tracing::debug!(
         "[{}] final attestation nonce={} upload={}B download={}B",
-        id.0, conn.attest_nonce, conn.upload_bytes, conn.download_bytes,
+        id.0,
+        conn.attest_nonce,
+        conn.upload_bytes,
+        conn.download_bytes,
     );
     spawn_attestation(
         id,
@@ -1919,11 +2037,7 @@ fn accept_loop(
     rt: &tokio::runtime::Runtime,
     endpoint: &Arc<Endpoint>,
     config: &BrowserClientConfig,
-    new_conn_tx: &std::sync::mpsc::Sender<(
-        ConnectionId,
-        Option<MioDuplex>,
-        Option<Connection>,
-    )>,
+    new_conn_tx: &std::sync::mpsc::Sender<(ConnectionId, Option<MioDuplex>, Option<Connection>)>,
     new_conn_waker: &Arc<Waker>,
 ) {
     use tokio_util::sync::CancellationToken;
@@ -1940,17 +2054,18 @@ fn accept_loop(
 
                 tracing::debug!("[{}] new browser from {}", id.0, browser_addr);
 
-                let session_id_override: Option<SessionId> = if attest_origin == ConnectionOrigin::InternalAttestation {
-                    match read_carrier_prelude(&mut browser) {
-                        Some(sid) => Some(sid),
-                        None => {
-                            let _ = browser.shutdown(Shutdown::Both);
-                            continue;
+                let session_id_override: Option<SessionId> =
+                    if attest_origin == ConnectionOrigin::InternalAttestation {
+                        match read_carrier_prelude(&mut browser) {
+                            Some(sid) => Some(sid),
+                            None => {
+                                let _ = browser.shutdown(Shutdown::Both);
+                                continue;
+                            }
                         }
-                    }
-                } else {
-                    None
-                };
+                    } else {
+                        None
+                    };
 
                 pending_browsers.insert(
                     id,
@@ -2064,9 +2179,7 @@ fn read_carrier_prelude(browser: &mut mio::net::TcpStream) -> Option<SessionId> 
     loop {
         match browser.read(&mut sid[got..]) {
             Ok(0) => {
-                tracing::warn!(
-                    "internal attest: prelude stream closed early (got {got}/16)"
-                );
+                tracing::warn!("internal attest: prelude stream closed early (got {got}/16)");
                 return None;
             }
             Ok(n) => {
@@ -2078,9 +2191,7 @@ fn read_carrier_prelude(browser: &mut mio::net::TcpStream) -> Option<SessionId> 
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 if Instant::now() > deadline {
-                    tracing::warn!(
-                        "internal attest: prelude timeout (got {got}/16)"
-                    );
+                    tracing::warn!("internal attest: prelude timeout (got {got}/16)");
                     return None;
                 }
                 std::thread::yield_now();
