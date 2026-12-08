@@ -67,7 +67,7 @@ fn main() -> std::io::Result<()> {
         .parse()
         .map_err(|e| std::io::Error::other(format!("remote endpoint id: {e}")))?;
 
-    let address_lookup_url: &str = iroh_address_lookup_url();
+    let address_lookup_url: &str = proxy_client::iroh_address_lookup_url();
 
     let encoded_secret = std::env::var("TUNNEL_ENCRYPTION_SECRET")
         .map_err(|_| std::io::Error::other("TUNNEL_ENCRYPTION_SECRET not set"))?;
@@ -119,7 +119,7 @@ fn main() -> std::io::Result<()> {
     };
 
     let client = proxy_client::BrowserClient::spawn(config)?;
-    tracing::debug!("local SOCKS5 relay: {}", client.local_addr());
+    println!("local SOCKS5 relay: {}", client.local_addr());
 
     // In production install SIGINT/SIGTERM; example only.
     std::thread::sleep(std::time::Duration::from_secs(3600));
