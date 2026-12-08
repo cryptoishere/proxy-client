@@ -16,6 +16,8 @@ The Client Onboarding page allows you to:
 - Register a new proxy client.
 - Retrieve credentials for an existing client using your wallet address and onboarding password.
 - Select the reservation units available for your client.
+- Configure automatic credential rotation.
+- Configure random node fallback.
 
 ### Required Credentials
 
@@ -151,6 +153,7 @@ The client reads its configuration from environment variables.
 |---|---|
 | SOCKS5 listen address | `127.0.0.1:1080` |
 | Internal attestation address | `127.0.0.1:1081` |
+| Socket subnet prefix | `24` |
 | Client type | `0x01` |
 | Iroh key file | `endpoint_client_tunnel_key` |
 
@@ -158,7 +161,7 @@ The client reads its configuration from environment variables.
 
 The address lookup service depends on the enabled Cargo feature:
 
-- `iroh-prod` – Uses the production N0 DNS PKARR relay.
+- `iroh-prod` – Uses the production N0 DNS PKARR relay. (NB! All services currently `#[cfg(not(feature = "iroh-prod"))]`)
 - Without `iroh-prod` – Uses the staging N0 DNS PKARR relay.
 
 ## Client Lifecycle
