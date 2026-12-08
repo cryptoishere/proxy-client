@@ -1,6 +1,6 @@
 [package]
 name = "proxy-client"
-version = "0.7.6"
+version = "0.7.7"
 edition.workspace = true
 description = "An SOCKS5 proxy client powered by Iroh, with encrypted QUIC transport, direct peer-to-peer connectivity, and relay fallback."
 rust-version.workspace = true
