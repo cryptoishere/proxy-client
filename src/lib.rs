@@ -46,7 +46,7 @@ use tokio::sync::oneshot::Sender;
 use proxy_attest::ConnectionId;
 use proxy_attest::crypto::attest::{self, SessionId};
 use proxy_attest::crypto::attest::hex;
-use proxy_core::auth::identity::ProxySecret;
+pub use proxy_core::auth::identity::ProxySecret;
 use proxy_core::auth::nonce::gen_nonce;
 use proxy_core::crypto::tunnel::{
     self, Decryptor, Encryptor, TunnelKeys, HELLO_FIXED_LEN, WELCOME_LEN,
@@ -55,7 +55,7 @@ use proxy_core::support::blockchain::address::SthAddress;
 use proxy_core::support::time::unix_timestamp;
 use proxy_core::tunnel_v2;
 
-mod trace;
+pub mod trace;
 
 // ─────────────────────────────────────────────────────────────────────
 // Constants
@@ -2091,4 +2091,14 @@ fn read_carrier_prelude(browser: &mut mio::net::TcpStream) -> Option<SessionId> 
             }
         }
     }
+}
+
+pub fn iroh_address_lookup_url() -> &'static str {
+    #[cfg(feature = "iroh-prod")]
+    let address_lookup_url: &str = iroh::address_lookup::N0_DNS_PKARR_RELAY_PROD;
+
+    #[cfg(not(feature = "iroh-prod"))]
+    let address_lookup_url: &str = iroh::address_lookup::N0_DNS_PKARR_RELAY_STAGING;
+
+    address_lookup_url
 }
